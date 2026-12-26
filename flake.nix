@@ -16,12 +16,17 @@
       pkgs = nixpkgs.legacyPackages.${system};
       velaCommit = self.rev or self.dirtyRev or null;
       vela = pkgs.callPackage ./packaging/nix/package.nix { inherit velaCommit; };
+      velaX8664V2 = pkgs.callPackage ./packaging/nix/package.nix {
+        inherit velaCommit;
+        velaCpuTarget = "x86-64-v2";
+      };
       nested = pkgs.callPackage ./packaging/nix/nested.nix { inherit vela; };
     in
     {
       packages.${system} = {
         default = vela;
         inherit vela nested;
+        vela-x86-64-v2 = velaX8664V2;
       };
 
       # nix run: Vela in a window of the current Wayland session.

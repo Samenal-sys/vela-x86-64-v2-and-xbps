@@ -123,8 +123,11 @@ rest of the system. A flake that uses the package without the module needs
 ## How the package is made
 
 - [`flake.nix`](../flake.nix) has the outputs: `vela` (the default package),
-  `nested` (what `nix run` starts), the module, the development shell, the
-  formatter and the checks.
+  `vela-x86-64-v2` (the opt-in x86-64-v2 package for older CPUs), `nested`
+  (what `nix run` starts), the module, the development shell, the formatter
+  and the checks. The v2 package installs its matching v2 preflight and is
+  never selected automatically. The manual-only x86-64-v2 packages workflow
+  uploads its closure for `nix-store --import`.
 - [`packaging/nix/package.nix`](../packaging/nix/package.nix) is the only
   definition of the package, for both channels. The version comes from
   `packaging/versions.conf`, followed by the commit.

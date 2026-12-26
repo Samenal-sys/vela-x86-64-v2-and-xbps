@@ -1,0 +1,341 @@
+# SPDX-FileCopyrightText: 2026 Vela contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Manual-only x86-64-v2 packages. The normal Build, Ubuntu, Fedora and Nix
+# workflows keep building the supported x86-64-v3 baseline.
+#
+# Each job builds the same revision with the opt-in x86-64-v2 CPU target and
+# checks that the package installs vela-cpu-check-v2 as vela-cpu-check.
+
+name: x86-64-v2 packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x86-64-v2-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arch:
+    name: Arch package
+    runs-on: ubuntu-latest
+    container: archlinux@sha256:522dd24e4a16f41afe71c7561febe519f7575404c291565e9f0be823d1794ca4
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-x86-64-v2-arch
+      CCACHE_MAXSIZE: 350M
+    steps:
+      - name: Install Git for checkout
+        run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Packaging tools
+        run: pacman -S --noconfirm --needed base-devel ccache ninja
+      - name: Restore Arch compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache-x86-64-v2-arch
+          key: ccache-arch-x86-64-v2-ninja-v2-${{ github.sha }}
+          restore-keys: ccache-arch-x86-64-v2-ninja-v2-
+      - name: Build x86-64-v2 package
+        run: |
+          set -euo pipefail
+          useradd -m builder
+          echo 'builder ALL=(root) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+          mkdir -p "$CCACHE_DIR"
+          chown -R builder:builder "$CCACHE_DIR"
+          cp -r packaging/arch /home/builder/pkgbuild
+          chown -R builder /home/builder/pkgbuild
+          git config --system --add safe.directory '*'
+          sed -i '/^OPTIONS=/s/\([( ]\)debug\b/\1!debug/' /etc/makepkg.conf
+          su -s /bin/bash builder -c "CCACHE_DIR=$CCACHE_DIR ccache --zero-stats"
+          su -s /bin/bash builder -c \
+            "cd /home/builder/pkgbuild && \
+            CCACHE_DIR=$CCACHE_DIR CCACHE_MAXSIZE=$CCACHE_MAXSIZE \
+            CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            VELA_GIT_URL=file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA \
+            VELA_CPU_TARGET=x86-64-v2 MAKEFLAGS=-j$(nproc) \
+            CMAKE_GENERATOR=Ninja CMAKE_BUILD_PARALLEL_LEVEL=$(nproc) \
+            makepkg --syncdeps --noconfirm"
+          shopt -s nullglob
+          packages=(/home/builder/pkgbuild/vela-*.pkg.tar.zst)
+          test "${#packages[@]}" -eq 1
+          [[ "${packages[0]}" == *".g${GITHUB_SHA:0:7}-"* ]]
+          grep -Fqx 'VELA_CPU_TARGET:STRING=x86-64-v2' \
+            /home/builder/pkgbuild/src/build/CMakeCache.txt
+          tar --zstd -xOf "${packages[0]}" usr/lib/vela/vela-cpu-check |
+            grep -F 'CPU does not support x86-64-v2' >/dev/null
+      - name: Upload Arch package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vela-x86-64-v2-arch
+          path: /home/builder/pkgbuild/vela-*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 14
+
+  fedora:
+    name: Fedora ${{ matrix.fedora }} RPM
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fedora: 44
+            image: fedora@sha256:43b29f65a41eb9c35e1cd5323e3bdf3b655c2357a9f4f1ff2f9c2798e5045d80
+            artifact: vela-x86-64-v2-fedora-rpm
+          - fedora: 45
+            image: fedora@sha256:aacbc26b38361ba0cb3d10f268da40b61b36aed6ed6fe5831a35871636bedb06
+            artifact: vela-x86-64-v2-fedora-45-rpm
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-x86-64-v2-fedora-rpm
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - name: Install Git for checkout
+        run: dnf install -y git-core
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install RPM packaging tools
+        run: dnf install -y git rpm-build dnf5-plugins ccache
+      - name: Restore Fedora RPM compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache-x86-64-v2-fedora-rpm
+          key: ccache-fedora${{ matrix.fedora }}-x86-64-v2-ninja-v2-${{ github.sha }}
+          restore-keys: ccache-fedora${{ matrix.fedora }}-x86-64-v2-ninja-v2-
+      - name: Create exact-commit source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS}
+          cp packaging/fedora/vela.spec rpmbuild/SPECS/vela.spec
+          version=$(sed -n 's/^VELA_VERSION=\([0-9][0-9.]*\)$/\1/p' packaging/versions.conf | head -n 1)
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::Invalid VELA_VERSION in packaging/versions.conf: $version"; exit 1; }
+          echo "VELA_RPM_VERSION=$version" >> "$GITHUB_ENV"
+          git archive --format=tar.gz --prefix="vela-$version/" HEAD > "rpmbuild/SOURCES/vela-$version.tar.gz"
+      - name: Build x86-64-v2 RPM
+        shell: bash
+        run: |
+          set -euo pipefail
+          dnf builddep -y --define "vela_version $VELA_RPM_VERSION" \
+            --define "vela_cpu_target x86-64-v2" rpmbuild/SPECS/vela.spec
+          ccache --zero-stats
+          rpmbuild -bb rpmbuild/SPECS/vela.spec \
+            --define "vela_channel experimental" \
+            --define "_topdir $GITHUB_WORKSPACE/rpmbuild" \
+            --define "vela_version $VELA_RPM_VERSION" \
+            --define "vela_commit $GITHUB_SHA" \
+            --define "vela_short $(git rev-parse --short=7 HEAD)" \
+            --define "vela_count $(git rev-list --count HEAD)" \
+            --define "vela_ccache 1" \
+            --define "vela_cpu_target x86-64-v2"
+          shopt -s nullglob
+          rpm_files=(rpmbuild/RPMS/x86_64/vela-git-[0-9]*.x86_64.rpm)
+          test "${#rpm_files[@]}" -eq 1
+          [[ "${rpm_files[0]}" == *".g${GITHUB_SHA:0:7}."* ]]
+          [[ "${rpm_files[0]}" == *".fc${{ matrix.fedora }}.x86_64.rpm" ]]
+          mapfile -t checks < <(find rpmbuild/BUILDROOT -type f -path '*/usr/libexec/vela/vela-cpu-check')
+          test "${#checks[@]}" -eq 1
+          grep -Fq 'CPU does not support x86-64-v2' "${checks[0]}"
+          mapfile -t caches < <(find rpmbuild/BUILD -name CMakeCache.txt)
+          test "${#caches[@]}" -eq 1
+          grep -Fqx 'VELA_CPU_TARGET:STRING=x86-64-v2' "${caches[0]}"
+      - name: Fedora RPM ccache statistics
+        if: always()
+        run: ccache --show-stats || true
+      - name: Upload Fedora RPM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: rpmbuild/RPMS/x86_64/vela-git-[0-9]*.x86_64.rpm
+          if-no-files-found: error
+          retention-days: 14
+
+  ubuntu:
+    name: Ubuntu 26.10 DEB
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.10
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-x86-64-v2-ubuntu
+      CCACHE_MAXSIZE: 500M
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Git for checkout
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install package build dependencies
+        run: |
+          set -euo pipefail
+          mapfile -t build_depends < <(sed 's/#.*//' packaging/ubuntu/build-depends |
+            tr -s ' \t' '\n\n' | sed '/^$/d')
+          (( ${#build_depends[@]} > 0 )) || { echo "packaging/ubuntu/build-depends is empty or missing" >&2; exit 1; }
+          apt-get install -y --no-install-recommends "${build_depends[@]}" ccache
+          pkg-config --modversion wlroots-0.20
+          pkg-config --modversion vulkan
+      - name: Restore Ubuntu compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache-x86-64-v2-ubuntu
+          key: ccache-ubuntu2610-x86-64-v2-ninja-v2-${{ github.sha }}
+          restore-keys: ccache-ubuntu2610-x86-64-v2-ninja-v2-
+      - name: Configure for x86-64-v2
+        run: |
+          cmake -S . -B build-ubuntu -G Ninja \
+            -DVELA_CPU_TARGET=x86-64-v2 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DVELA_BUILD_COMPOSITOR=ON \
+            -DVELA_BUILD_SHELL=ON \
+            -DVELA_BUILD_POLKIT=ON \
+            -DVELA_BUILD_REPORT=ON \
+            -DVELA_BUILD_TOOLS=OFF \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_INSTALL_LIBEXECDIR=libexec/vela \
+            -DVELA_PACKAGE_DEB=ON \
+            -DVELA_PACKAGE_COMMIT="${GITHUB_SHA:0:7}"
+      - name: Build
+        run: |
+          ccache --zero-stats
+          cmake --build build-ubuntu --parallel "$(nproc)"
+      - name: Build and verify x86-64-v2 DEB
+        run: |
+          set -euo pipefail
+          cpack --config build-ubuntu/CPackConfig.cmake -G DEB -B build-ubuntu/packages
+          shopt -s nullglob
+          debs=(build-ubuntu/packages/*.deb)
+          test "${#debs[@]}" -eq 1
+          test "$(dpkg-deb -f "${debs[0]}" Package)" = vela-git
+          payload=$(mktemp -d)
+          dpkg-deb -x "${debs[0]}" "$payload"
+          test -f "$payload/usr/libexec/vela/vela-cpu-check"
+          grep -Fq 'CPU does not support x86-64-v2' "$payload/usr/libexec/vela/vela-cpu-check"
+          grep -Fqx 'VELA_CPU_TARGET:STRING=x86-64-v2' build-ubuntu/CMakeCache.txt
+          rm -rf -- "$payload"
+          ls -l "${debs[0]}"
+      - name: Ubuntu compiler cache statistics
+        if: always()
+        run: ccache --show-stats || true
+      - name: Upload Ubuntu DEB
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vela-x86-64-v2-ubuntu-26.10-deb
+          path: build-ubuntu/packages/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  void:
+    name: Void Linux XBPS
+    runs-on: ubuntu-latest
+    container: ghcr.io/void-linux/void-linux@sha256:85ea94fee13e89d25665763cac14c22b5da21fa011ed262197c9ab516216f825
+    env:
+      CCACHE_ROOT: ${{ github.workspace }}/.ccache-x86-64-v2-void
+      CCACHE_MAXSIZE: 500M
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap Void, Git and Bash for checkout
+        shell: sh
+        run: |
+          set -eu
+          # Update xbps itself first: the pinned image is from 2023.
+          xbps-install -S -y xbps
+          xbps-install -Syu -y git bash libstdc++ libgcc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install package build dependencies
+        run: |
+          set -euo pipefail
+          mapfile -t build_depends < <(sed 's/#.*//' packaging/void/build-depends |
+            tr -s ' \t' '\n\n' | sed '/^$/d')
+          (( ${#build_depends[@]} > 0 )) || { echo "packaging/void/build-depends is empty or missing" >&2; exit 1; }
+          xbps-install -y "${build_depends[@]}" ccache
+      - name: Restore Void compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache-x86-64-v2-void
+          key: ccache-void-x86-64-v2-ninja-v2-${{ github.sha }}
+          restore-keys: ccache-void-x86-64-v2-ninja-v2-
+      - name: Build and verify x86-64-v2 XBPS package
+        run: |
+          set -euo pipefail
+          VELA_CPU_TARGET=x86-64-v2 OUT_DIR="$GITHUB_WORKSPACE/dist/void" JOBS="$(nproc)" \
+            packaging/void/make-xbps.sh
+          shopt -s nullglob
+          packages=(dist/void/vela-*.x86_64.xbps)
+          test "${#packages[@]}" -eq 1
+          grep -Fqx 'VELA_CPU_TARGET:STRING=x86-64-v2' build-xbps/CMakeCache.txt
+          grep -Fq 'CPU does not support x86-64-v2' \
+            build-xbps/stage/usr/libexec/vela/vela-cpu-check
+          test -x build-xbps/stage/usr/bin/vela-session
+          ls -l "${packages[0]}"
+      - name: Upload Void XBPS package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vela-x86-64-v2-void-xbps
+          path: dist/void/vela-*.x86_64.xbps
+          if-no-files-found: error
+          retention-days: 14
+
+  nix:
+    name: Nix package
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build x86-64-v2 package and export its closure
+        env:
+          IMAGE: docker.io/nixos/nix@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
+          NIX_CONFIG: |
+            experimental-features = nix-command flakes
+            sandbox = true
+            sandbox-fallback = false
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # Privileged for Nix's build sandbox, which keeps the network and the
+          # host's files out, as in nix.yml.
+          docker run --rm --privileged \
+            -v "$PWD:/src:ro" -v "$PWD/dist:/out" \
+            -e NIX_CONFIG "$IMAGE" sh -eu -c '
+              git config --global --add safe.directory /src
+              out=$(nix build "git+file:///src?shallow=1#vela-x86-64-v2" \
+                --no-link --no-update-lock-file --print-out-paths)
+              test -n "$out"
+              test -f "$out/libexec/vela-cpu-check"
+              grep -Fq "CPU does not support x86-64-v2" "$out/libexec/vela-cpu-check"
+              printf "%s\n" "$out" > /out/vela-x86-64-v2.nix-path
+              nix-store --export $(nix-store -qR "$out") > /out/vela-x86-64-v2.nix-closure
+            '
+          (cd dist && sha256sum vela-x86-64-v2.nix-closure > SHA256SUMS)
+      - name: Upload Nix closure
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vela-x86-64-v2-nix
+          path: |
+            dist/vela-x86-64-v2.nix-closure
+            dist/vela-x86-64-v2.nix-path
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

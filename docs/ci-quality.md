@@ -19,6 +19,7 @@ In the table, *branches* means `main` and the `release/**` maintenance branches.
 | [Standalone Package Test](../.github/workflows/package-smoke.yml) | The Arch package installed in a fresh container ([below](#standalone-package-test-manual-only)) | Manual |
 | [Ubuntu 26.10 build](../.github/workflows/ubuntu.yml) | Full source build and the non-GPU CTest suite; installs the DEB on a clean system | Pull requests, pushes to branches, manual; Build calls it on `v0.*` and `rehearsal/v0.*` tags |
 | [Nix](../.github/workflows/nix.yml) | The Nix package, and the NixOS module in virtual machines, on `nixos-unstable` and the latest stable NixOS, at pinned revisions; weekly at the newest ones ([NixOS](nixos.md)) | Pull requests, pushes to branches, weekly, manual |
+| [x86-64-v2 packages](../.github/workflows/x86-64-v2.yml) | Opt-in x86-64-v2 packages for Arch, Fedora 44/45, Ubuntu 26.10, Void Linux and Nix, each checked to install the v2 CPU preflight | Manual |
 | [Static checks](../.github/workflows/static-checks.yml) | Every lane in `scripts/ci/static`, in the same image and with the same command as a local run: `.clang-format` on the changed C/C++ lines (clang-format 18), ShellCheck on every tracked shell script, Ruff, `scripts/check-docs.py` and whitespace errors in the changed lines ([static checks](static-checks.md)) | Pull requests, pushes to branches, manual |
 | [Static Analysis](../.github/workflows/static-analysis.yml) | The Clang Static Analyzer, cppcheck, Clazy and `qmllint` over every first-party file in the native and Qt lanes, each check held to a ceiling ([lanes](ci-lanes.md)) | Pull requests, pushes to branches, manual |
 | [Sanitizer Tests](../.github/workflows/sanitizers.yml) | ASan and UBSan on the CPU-only suites | Pull requests, pushes to branches (cache), manual |
@@ -85,6 +86,17 @@ AddressSanitizer and UndefinedBehaviorSanitizer and runs the CPU-only CTest
 suites with a separate report per lane. Scripts runs alongside Native and
 Qt as described in [CI lanes](ci-lanes.md). It excludes functional and sharpness tests, which
 need a real GPU exposing Vulkan 1.4 and a DRM render node.
+
+## x86-64-v2 packages (manual only)
+
+[x86-64-v2 packages](../.github/workflows/x86-64-v2.yml) is a manual-only
+workflow that builds the opt-in x86-64-v2 baseline for Arch, Fedora 44 and 45,
+Ubuntu 26.10, Void Linux and Nix. Each package job verifies that the installed
+`vela-cpu-check` is the v2 preflight; artifacts stay separate from the normal
+x86-64-v3 packages built by [Build](../.github/workflows/build.yml), Ubuntu,
+Fedora and Nix. The Nix job uploads the package closure for
+`nix-store --import`. These artifacts are for manual installation and testing,
+not for the signed Beta release channel.
 
 ## Standalone package test (manual only)
 

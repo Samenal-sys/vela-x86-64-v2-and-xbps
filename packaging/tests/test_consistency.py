@@ -306,6 +306,25 @@ class CrossDistroPackagingParity(unittest.TestCase):
         make_xbps = read("packaging/void/make-xbps.sh")
         self.assertIn("CPU_TARGET=${VELA_CPU_TARGET:-x86-64-v3}", make_xbps)
         self.assertIn('-DVELA_CPU_TARGET="$CPU_TARGET"', make_xbps)
+        nix_package = read("packaging/nix/package.nix")
+        self.assertIn('velaCpuTarget ? "x86-64-v3"', nix_package)
+        self.assertIn('(lib.cmakeFeature "VELA_CPU_TARGET" velaCpuTarget)', nix_package)
+        flake = read("flake.nix")
+        self.assertIn('velaCpuTarget = "x86-64-v2";', flake)
+        self.assertIn("vela-x86-64-v2 = velaX8664V2;", flake)
+        self.assertIn("default = vela;", flake)
+
+    def test_void_build_depends_match_the_documented_command(self):
+        packages = {
+            line.split("#", 1)[0].strip()
+            for line in read("packaging/void/build-depends").splitlines()
+            if line.split("#", 1)[0].strip()
+        }
+        readme = read("packaging/void/README.md")
+        match = re.search(r"(?ms)^```sh\nsudo xbps-install -S ([^`]+?)\n```$", readme)
+        self.assertIsNotNone(match)
+        documented = set(match.group(1).replace("\\\n", " ").split())
+        self.assertEqual(packages, documented)
 
     def test_void_xbps_packaging_installs_cmake_and_updater_files(self):
         make_xbps = read("packaging/void/make-xbps.sh")

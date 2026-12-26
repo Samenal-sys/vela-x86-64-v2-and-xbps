@@ -13,7 +13,8 @@ under "Unreleased" in the pull request that makes a user-visible change.
 - Vela can be built for the opt-in x86-64-v2 CPU baseline
   (`-DVELA_CPU_TARGET=x86-64-v2`) on older x86-64 systems without changing
   the default x86-64-v3 build or its preflight. Added Void Linux XBPS
-  packaging under `packaging/void/`.
+  packaging under `packaging/void/` and a manual x86-64-v2 packages workflow
+  for Arch, Fedora, Ubuntu, Void Linux and Nix.
 
 - `vela-update` now detects the CPU baseline when `VELA_CPU_TARGET` is unset:
   local Experimental builds use x86-64-v2 on v2-only CPUs, and prebuilt

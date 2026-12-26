@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Vela contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Void Linux packages needed to build and package Vela with
+# packaging/void/make-xbps.sh, one per line. ccache and mold are optional.
+bash
+base-devel
+cmake
+ninja
+pkgconf
+shaderc
+Vulkan-Headers
+vulkan-loader-devel
+wayland-devel
+wayland-protocols
+wlroots0.20-devel
+libxkbcommon-devel
+libxcb-devel
+pixman-devel
+libinput-devel
+libdrm-devel
+MesaLib-devel
+libgbm-devel
+freetype-devel
+harfbuzz-devel
+fontconfig-devel
+cairo-devel
+librsvg-devel
+pam-devel
+polkit-devel
+elogind-devel
+zlib-devel
+python3
+qt6-base-devel
+qt6-declarative-devel
+qt6-svg-devel
+qt6-wayland-devel
+qt6-tools-devel
+qt6-multimedia-devel
+layer-shell-qt-devel
+pipewire-devel
+wireplumber-devel

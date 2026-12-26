@@ -20,7 +20,7 @@ On Void Linux, install the build toolchain and development packages (ccache
 and mold are optional; the script uses them when present):
 
 ```sh
-sudo xbps-install -S base-devel cmake ninja pkgconf shaderc \
+sudo xbps-install -S bash base-devel cmake ninja pkgconf shaderc \
     Vulkan-Headers vulkan-loader-devel wayland-devel wayland-protocols \
     wlroots0.20-devel libxkbcommon-devel libxcb-devel \
     pixman-devel libinput-devel libdrm-devel \
@@ -31,6 +31,8 @@ sudo xbps-install -S base-devel cmake ninja pkgconf shaderc \
     qt6-tools-devel qt6-multimedia-devel layer-shell-qt-devel \
     pipewire-devel wireplumber-devel
 ```
+
+The same package list is kept in [build-depends](build-depends) for CI.
 
 The package installs under `/usr` with helpers in `/usr/libexec/vela`. Since
 Void has no systemd user manager, the package adds a small session entry point

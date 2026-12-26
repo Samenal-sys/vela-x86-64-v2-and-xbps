@@ -297,7 +297,10 @@ To prepare a package for a test branch, run the **Build** workflow manually in
 GitHub Actions, selecting that branch (or run
 `gh workflow run build.yml --ref YOUR_TEST_BRANCH` for maintainers). Replace `YOUR_TEST_BRANCH` with a real branch name. Manual runs produce both the `vela-git` Arch artifact and the
 `vela-fedora-rpm` (44) and `vela-fedora-45-rpm` (45) artifacts, as on pushes to `main`; workflow artifacts expire
-after 14 days. PR builds also smoke-test both packages, but their artifacts are
+after 14 days. For x86-64-v2-only CPUs, the manual-only
+[x86-64-v2 packages](../.github/workflows/x86-64-v2.yml) workflow builds
+separate v2 Arch, Fedora, Ubuntu, Void Linux and Nix packages, each with the
+matching v2 `vela-cpu-check` preflight. PR builds also smoke-test both packages, but their artifacts are
 not attested, and `vela-update` does not accept them as trusted downloads.
 The GitHub CLI is only needed for optional private workflow-artifact retrieval;
 Sigstore/Cosign performs all package verification.

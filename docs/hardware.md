@@ -20,7 +20,10 @@ As an explicit, opt-in exception for older x86-64 CPUs, configuring with
 a matching v2 `vela-cpu-check` preflight. The default x86-64-v3 build, its
 compiler flags and its v3 preflight remain unchanged. Other below-v3
 overrides are outside the supported hardware baseline and are only for
-controlled A/B measurements.
+controlled A/B measurements. The manual-only
+[x86-64-v2 packages](../.github/workflows/x86-64-v2.yml) workflow builds
+separate v2 artifacts for Arch, Fedora, Ubuntu, Void Linux and Nix; automatic
+workflows and the prebuilt packages they publish stay on x86-64-v3.
 
 When `VELA_CPU_TARGET` is unset or empty, `vela-update` detects the running
 CPU for local Experimental builds: it targets x86-64-v3 on v3-capable CPUs and

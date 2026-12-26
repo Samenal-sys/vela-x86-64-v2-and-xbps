@@ -484,5 +484,87 @@ class PackageJobsUseThePackagingMetadata(unittest.TestCase):
                           "$package", "builddep", "boost"})
 
 
+class X86_64V2PackagesWorkflow(unittest.TestCase):
+    WORKFLOW = "x86-64-v2.yml"
+
+    def workflow(self):
+        return (ROOT / ".github/workflows" / self.WORKFLOW).read_text()
+
+    def test_is_manual_only_with_read_only_repository_access(self):
+        workflow = self.workflow()
+        events = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"^  ([\w-]+):", events, re.M), ["workflow_dispatch"])
+        self.assertNotIn("schedule", events)
+        self.assertNotIn("workflow_call", events)
+        self.assertIn("\npermissions:\n  contents: read\n", workflow)
+
+    def test_each_format_builds_with_the_v2_baseline_and_checks_the_preflight(self):
+        expectations = {
+            "arch": [
+                "VELA_CPU_TARGET=x86-64-v2",
+                "makepkg --syncdeps --noconfirm",
+                "name: vela-x86-64-v2-arch",
+            ],
+            "fedora": [
+                "fedora: 44",
+                "fedora: 45",
+                '--define "vela_cpu_target x86-64-v2"',
+                "dnf builddep",
+                "artifact: vela-x86-64-v2-fedora-rpm",
+                "artifact: vela-x86-64-v2-fedora-45-rpm",
+            ],
+            "ubuntu": [
+                "-DVELA_CPU_TARGET=x86-64-v2",
+                "packaging/ubuntu/build-depends",
+                "cpack --config build-ubuntu/CPackConfig.cmake -G DEB",
+                "name: vela-x86-64-v2-ubuntu-26.10-deb",
+            ],
+            "void": [
+                "VELA_CPU_TARGET=x86-64-v2",
+                "packaging/void/build-depends",
+                "packaging/void/make-xbps.sh",
+                "name: vela-x86-64-v2-void-xbps",
+            ],
+            "nix": [
+                "git+file:///src?shallow=1#vela-x86-64-v2",
+                "nix-store --export",
+                "name: vela-x86-64-v2-nix",
+            ],
+        }
+        for job, tokens in expectations.items():
+            steps = job_steps(self.WORKFLOW, job)
+            with self.subTest(job=job):
+                for token in tokens:
+                    self.assertIn(token, steps)
+                self.assertIn("CPU does not support x86-64-v2", steps)
+                self.assertIn("if-no-files-found: error", steps)
+
+    def test_package_jobs_take_build_dependencies_from_the_recipes(self):
+        arch = job_steps(self.WORKFLOW, "arch")
+        self.assertIn("makepkg --syncdeps --noconfirm", arch)
+        self.assertEqual(installed_before(arch, "makepkg --syncdeps --noconfirm"),
+                         {"git", "base-devel", "ccache", "ninja"})
+
+        fedora = job_steps(self.WORKFLOW, "fedora")
+        self.assertIn('dnf builddep -y --define "vela_version $VELA_RPM_VERSION"', fedora)
+        self.assertLess(fedora.index("dnf builddep"), fedora.index("rpmbuild -bb"))
+        self.assertEqual(installed_before(fedora, "rpmbuild -bb"),
+                         {"git-core", "git", "rpm-build", "dnf5-plugins", "ccache"})
+
+        ubuntu = job_steps(self.WORKFLOW, "ubuntu")
+        self.assertIn("sed 's/#.*//' packaging/ubuntu/build-depends", ubuntu)
+        self.assertEqual(
+            installed_before(ubuntu, "cpack --config build-ubuntu/CPackConfig.cmake -G DEB"),
+            {"ca-certificates", "git", "${build_depends[@]}", "ccache"})
+
+    def test_void_dependency_list_comes_from_its_metadata_file(self):
+        steps = job_steps(self.WORKFLOW, "void")
+        self.assertIn("sed 's/#.*//' packaging/void/build-depends", steps)
+        self.assertIn("xbps-install -y \"${build_depends[@]}\" ccache", steps)
+        for package in ("base-devel", "wlroots0.20-devel", "qt6-multimedia-devel"):
+            with self.subTest(package=package):
+                self.assertIn(package, (ROOT / "packaging/void/build-depends").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

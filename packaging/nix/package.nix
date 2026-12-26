@@ -38,6 +38,9 @@
   # The Git commit, for the version and Vela Report. Not `commit`: callPackage
   # would fill it with the nixpkgs package of that name.
   velaCommit ? null,
+  # CPU code-generation baseline. The default is Vela's supported x86-64-v3;
+  # x86-64-v2 is an explicit opt-in for older CPUs.
+  velaCpuTarget ? "x86-64-v3",
 }:
 
 let
@@ -149,6 +152,7 @@ stdenv.mkDerivation {
   dontWrapQtApps = true;
 
   cmakeFlags = [
+    (lib.cmakeFeature "VELA_CPU_TARGET" velaCpuTarget)
     (lib.cmakeBool "VELA_BUILD_TOOLS" false)
     (lib.cmakeBool "VELA_BUILD_TREE_PATHS" false)
     # The store is read-only: the system's configuration updates Vela.
