@@ -560,7 +560,8 @@ class X86_64V2PackagesWorkflow(unittest.TestCase):
     def test_void_dependency_list_comes_from_its_metadata_file(self):
         steps = job_steps(self.WORKFLOW, "void")
         self.assertIn("sed 's/#.*//' packaging/void/build-depends", steps)
-        self.assertIn("xbps-install -y \"${build_depends[@]}\" ccache", steps)
+        self.assertIn("xbps-install -Syu -y \"${build_depends[@]}\" ccache", steps)
+        self.assertIn("xbps-install -Syu -y", steps)
         for package in ("base-devel", "wlroots0.20-devel", "qt6-multimedia-devel"):
             with self.subTest(package=package):
                 self.assertIn(package, (ROOT / "packaging/void/build-depends").read_text())

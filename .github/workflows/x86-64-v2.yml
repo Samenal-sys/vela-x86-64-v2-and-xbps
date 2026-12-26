@@ -256,8 +256,10 @@ jobs:
         shell: sh
         run: |
           set -eu
-          # Update xbps itself first: the pinned image is from 2023.
+          # Update xbps and then the whole base system: the pinned image is
+          # from 2023 and partial upgrades break install transactions.
           xbps-install -S -y xbps
+          xbps-install -Syu -y
           xbps-install -Syu -y git bash libstdc++ libgcc
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -268,7 +270,7 @@ jobs:
           mapfile -t build_depends < <(sed 's/#.*//' packaging/void/build-depends |
             tr -s ' \t' '\n\n' | sed '/^$/d')
           (( ${#build_depends[@]} > 0 )) || { echo "packaging/void/build-depends is empty or missing" >&2; exit 1; }
-          xbps-install -y "${build_depends[@]}" ccache
+          xbps-install -Syu -y "${build_depends[@]}" ccache
       - name: Restore Void compiler cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -320,6 +322,7 @@ jobs:
             -v "$PWD:/src:ro" -v "$PWD/dist:/out" \
             -e NIX_CONFIG "$IMAGE" sh -eu -c '
               git config --global --add safe.directory /src
+              git config --global --add safe.directory /src/.git
               out=$(nix build "git+file:///src?shallow=1#vela-x86-64-v2" \
                 --no-link --no-update-lock-file --print-out-paths)
               test -n "$out"
