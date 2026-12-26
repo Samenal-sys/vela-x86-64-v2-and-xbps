@@ -549,7 +549,7 @@ class X86_64V2PackagesWorkflow(unittest.TestCase):
         self.assertIn('dnf builddep -y --define "vela_version $VELA_RPM_VERSION"', fedora)
         self.assertLess(fedora.index("dnf builddep"), fedora.index("rpmbuild -bb"))
         self.assertEqual(installed_before(fedora, "rpmbuild -bb"),
-                         {"git-core", "git", "rpm-build", "dnf5-plugins", "ccache"})
+                         {"git-core", "git", "rpm-build", "dnf5-plugins", "ccache", "cpio"})
 
         ubuntu = job_steps(self.WORKFLOW, "ubuntu")
         self.assertIn("sed 's/#.*//' packaging/ubuntu/build-depends", ubuntu)

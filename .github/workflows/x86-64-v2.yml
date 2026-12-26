@@ -104,7 +104,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Install RPM packaging tools
-        run: dnf install -y git rpm-build dnf5-plugins ccache
+        run: dnf install -y git rpm-build dnf5-plugins ccache cpio
       - name: Restore Fedora RPM compiler cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -143,12 +143,11 @@ jobs:
           test "${#rpm_files[@]}" -eq 1
           [[ "${rpm_files[0]}" == *".g${GITHUB_SHA:0:7}."* ]]
           [[ "${rpm_files[0]}" == *".fc${{ matrix.fedora }}.x86_64.rpm" ]]
-          mapfile -t checks < <(find rpmbuild/BUILDROOT -type f -path '*/usr/libexec/vela/vela-cpu-check')
-          test "${#checks[@]}" -eq 1
-          grep -Fq 'CPU does not support x86-64-v2' "${checks[0]}"
-          mapfile -t caches < <(find rpmbuild/BUILD -name CMakeCache.txt)
-          test "${#caches[@]}" -eq 1
-          grep -Fqx 'VELA_CPU_TARGET:STRING=x86-64-v2' "${caches[0]}"
+          rpm -qpl "${rpm_files[0]}" |
+            grep -Fx '/usr/libexec/vela/vela-cpu-check' >/dev/null
+          rpm2cpio "${rpm_files[0]}" |
+            cpio -i --quiet --to-stdout ./usr/libexec/vela/vela-cpu-check |
+            grep -F 'CPU does not support x86-64-v2' >/dev/null
       - name: Fedora RPM ccache statistics
         if: always()
         run: ccache --show-stats || true
