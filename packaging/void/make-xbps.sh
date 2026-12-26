@@ -108,7 +108,9 @@ sh -n "$STAGE_DIR/usr/libexec/vela/vela-session"
 sh -n "$STAGE_DIR/usr/libexec/vela/vela-session-env"
 sh -n "$STAGE_DIR/usr/bin/vela-update"
 sh -n "$STAGE_DIR/usr/libexec/vela/vela-update-beta"
-sh -n "$STAGE_DIR/usr/libexec/vela/vela-update-state"
+PYTHONPYCACHEPREFIX="$TMP_ROOT/pycache" python3 -m py_compile \
+    "$STAGE_DIR/usr/libexec/vela/verify-attestation.py" \
+    "$STAGE_DIR/usr/libexec/vela/vela-update-state"
 
 # Strip ELF files (the Release build keeps symbols from linkers otherwise).
 find "$STAGE_DIR" -type f -exec sh -c '

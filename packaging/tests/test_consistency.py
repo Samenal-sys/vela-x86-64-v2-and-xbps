@@ -339,6 +339,12 @@ class CrossDistroPackagingParity(unittest.TestCase):
         for name, source in installs.items():
             self.assertIn(source, make_xbps, name)
         self.assertIn('DESTDIR="$STAGE_DIR" cmake --install "$BUILD_DIR"', make_xbps)
+        self.assertIn(
+            'PYTHONPYCACHEPREFIX="$TMP_ROOT/pycache" python3 -m py_compile', make_xbps
+        )
+        self.assertIn('"$STAGE_DIR/usr/libexec/vela/verify-attestation.py"', make_xbps)
+        self.assertIn('"$STAGE_DIR/usr/libexec/vela/vela-update-state"', make_xbps)
+        self.assertNotIn('sh -n "$STAGE_DIR/usr/libexec/vela/vela-update-state"', make_xbps)
         for name in ("vela-session", "vela-session-env", "make-xbps.sh"):
             self.assertTrue((ROOT / "packaging/void" / name).is_file(), name)
 
