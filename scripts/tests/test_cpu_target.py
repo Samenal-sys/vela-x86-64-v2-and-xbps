@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = ROOT / "cmake/VelaCpuTarget.cmake"
 CHECK = ROOT / "session/vela-cpu-check"
+CHECK_V2 = ROOT / "session/vela-cpu-check-v2"
 X86 = platform.machine().lower() in ("x86_64", "amd64")
 
 
@@ -34,6 +35,8 @@ class CpuTargetTests(unittest.TestCase):
             'project(vela_cpu_test LANGUAGES C CXX)\n'
             'set(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n'
             f'include("{MODULE.as_posix()}")\n'
+            'file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/cpu-check.txt"\n'
+            '    CONTENT "${VELA_SESSION_CPU_CHECK}\\n")\n'
             'add_executable(cpu-c c.c)\n'
             'add_executable(cpu-cxx cxx.cpp)\n'
         )
@@ -53,12 +56,22 @@ class CpuTargetTests(unittest.TestCase):
         commands = json.loads((self.root / "build/compile_commands.json").read_text())
         self.assertEqual(len(commands), 2)
         self.assertTrue(all("-march=x86-64-v3" in shlex.split(entry["command"]) for entry in commands))
+        self.assertEqual((self.root / "build/cpu-check.txt").read_text().strip(), "vela-cpu-check")
+
+    def test_v2_is_an_explicit_opt_in_baseline(self):
+        run = self.configure("x86-64-v2")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        commands = json.loads((self.root / "build/compile_commands.json").read_text())
+        self.assertEqual(len(commands), 2)
+        self.assertTrue(all("-march=x86-64-v2" in shlex.split(entry["command"]) for entry in commands))
+        self.assertEqual((self.root / "build/cpu-check.txt").read_text().strip(), "vela-cpu-check-v2")
 
     def test_generic_override_for_comparison_only(self):
         run = self.configure("x86-64")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         commands = json.loads((self.root / "build/compile_commands.json").read_text())
         self.assertTrue(all("-march=x86-64" in shlex.split(entry["command"]) for entry in commands))
+        self.assertEqual((self.root / "build/cpu-check.txt").read_text().strip(), "vela-cpu-check")
 
     def test_invalid_target_fails_with_actionable_error(self):
         run = self.configure("not-a-real-architecture")
@@ -124,6 +137,43 @@ class CpuPreflightTests(unittest.TestCase):
                              capture_output=True, text=True, timeout=5)
         self.assertEqual(run.returncode, 1)
         self.assertIn("cannot determine", run.stderr)
+
+
+@unittest.skipUnless(X86, "x86-64-only preflight")
+class CpuPreflightV2Tests(unittest.TestCase):
+    V2 = "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="vela-cpu-preflight-v2-")
+        self.addCleanup(temp.cleanup)
+        self.cpuinfo = Path(temp.name) / "cpuinfo"
+
+    def run_check(self, features):
+        self.cpuinfo.write_text("processor : 0\nflags : " + features + "\n")
+        return subprocess.run(["sh", str(CHECK_V2), str(self.cpuinfo)],
+                              capture_output=True, text=True, timeout=5)
+
+    def test_v2_cpu_without_v3_features_passes(self):
+        run = self.run_check(self.V2)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_missing_one_v2_feature_reports_it(self):
+        run = self.run_check(self.V2.replace(" sse4_2", ""))
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("x86-64-v2", run.stderr)
+        self.assertIn("missing: sse4_2", run.stderr)
+
+    def test_all_logical_cpus_must_pass(self):
+        self.cpuinfo.write_text("flags : " + self.V2 + "\n\nflags : " + self.V2.replace(" popcnt", "") + "\n")
+        run = subprocess.run(["sh", str(CHECK_V2), str(self.cpuinfo)],
+                             capture_output=True, text=True, timeout=5)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("missing: popcnt", run.stderr)
+
+    def test_missing_flags_fails_closed(self):
+        run = self.run_check("")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("does not support x86-64-v2", run.stderr)
 
 
 if __name__ == "__main__":

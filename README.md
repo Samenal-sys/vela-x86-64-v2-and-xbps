@@ -71,7 +71,8 @@ desktop, from the corners of Quick Settings to the lock-screen clock.
 Vela needs a GPU with **Vulkan 1.4** (AMD or Intel with Mesa ≥ 25.0, NVIDIA with the
 proprietary driver ≥ 570 or NVK), **PipeWire with WirePlumber** for sound, and an
 **x86-64-v3 CPU** (roughly 2017-generation hardware, though the instruction set, not
-the date, is what counts). CPU and GPU requirements are independent.
+the date, is what counts). CPU and GPU requirements are independent. Source builds
+may opt into the x86-64-v2 baseline for older x86-64 CPUs.
 
 Install the prerequisites for your distribution:
 

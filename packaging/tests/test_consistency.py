@@ -292,8 +292,36 @@ class CrossDistroPackagingParity(unittest.TestCase):
         self.assertIn("%{!?vela_cpu_target:%global vela_cpu_target x86-64-v3}", spec)
         self.assertIn("-DVELA_CPU_TARGET=%{vela_cpu_target}", spec)
         update = read("packaging/vela-update")
+        self.assertIn('export VELA_CPU_TARGET="$cpu_target"', update)
         self.assertIn('--define "vela_cpu_target $cpu_target"', update)
         self.assertIn('-DVELA_CPU_TARGET="$4"', update)
+        v3 = ("cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 "
+              "bmi1 bmi2 f16c fma abm movbe xsave")
+        v2 = "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
+        self.assertIn(v3, read("session/vela-cpu-check"))
+        self.assertIn(v2, read("session/vela-cpu-check-v2"))
+        self.assertIn(v3, update)
+        self.assertIn(v2, update)
+        self.assertIn(v3, read("packaging/vela-update-beta"))
+        make_xbps = read("packaging/void/make-xbps.sh")
+        self.assertIn("CPU_TARGET=${VELA_CPU_TARGET:-x86-64-v3}", make_xbps)
+        self.assertIn('-DVELA_CPU_TARGET="$CPU_TARGET"', make_xbps)
+
+    def test_void_xbps_packaging_installs_cmake_and_updater_files(self):
+        make_xbps = read("packaging/void/make-xbps.sh")
+        installs = {
+            "vela-session": "$ROOT/packaging/void/vela-session",
+            "vela-session-env": "$ROOT/packaging/void/vela-session-env",
+            "vela-update": "$ROOT/packaging/vela-update",
+            "vela-update-beta": "$ROOT/packaging/vela-update-beta",
+            "vela-update-state": "$ROOT/packaging/vela-update-state",
+            "verify-attestation.py": "$ROOT/packaging/verify-attestation.py",
+        }
+        for name, source in installs.items():
+            self.assertIn(source, make_xbps, name)
+        self.assertIn('DESTDIR="$STAGE_DIR" cmake --install "$BUILD_DIR"', make_xbps)
+        for name in ("vela-session", "vela-session-env", "make-xbps.sh"):
+            self.assertTrue((ROOT / "packaging/void" / name).is_file(), name)
 
     def test_deb_packaging_defaults_install_libexec_before_gnuinstalldirs(self):
         cmake = read("CMakeLists.txt")

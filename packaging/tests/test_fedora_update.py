@@ -4,7 +4,7 @@
 
 """Offline Fedora updater contracts using real Git and simulated dnf/rpmbuild."""
 
-from test_update import ROOT, STUB, UpdateFixture
+from test_update import CPU_V2_FLAGS, ROOT, STUB, UpdateFixture
 
 
 class FedoraFixture(UpdateFixture):
@@ -276,6 +276,12 @@ class FedoraUpdates(FedoraFixture):
         self.env["VELA_CPU_TARGET"] = "znver5"
         self.run_update("--build")
         self.assertIn("vela_cpu_target znver5", self.calls("rpmbuild")[0]["args"])
+
+    def test_v2_cpu_detection_selects_v2_for_rpmbuild(self):
+        self.set_cpu_features(CPU_V2_FLAGS)
+        result = self.run_update("--build")
+        self.assertIn("vela_cpu_target x86-64-v2", self.calls("rpmbuild")[0]["args"])
+        self.assertIn("for x86-64-v2", result.stdout)
 
     def test_invalid_cpu_target_is_rejected(self):
         for bad in ("-native", "x86-64-v3 --eval"):

@@ -114,7 +114,9 @@ For x86-64, the project baseline is **x86-64-v3**. A local build may use
 `-DVELA_CPU_TARGET=native` on the machine where it will run. These options
 change only code compiled from Vela's C/C++ sources; they do not rebuild
 the system's Qt, wlroots, glibc, pixman or Mesa libraries, and do not change
-the SPIR-V shader compiler settings.
+the SPIR-V shader compiler settings. For older x86-64 CPUs without v3,
+`-DVELA_CPU_TARGET=x86-64-v2` opts into the supported v2 baseline and its
+matching session preflight.
 
 To evaluate the baseline against the old generic architecture, or compare
 Zen 5 tuning, use separate build directories from **the exact same commit**:
@@ -137,8 +139,11 @@ On Arch local package builds, set
 `VELA_CPU_TARGET=znver5 makepkg -si` (or use `native`), rather than relying
 only on `makepkg.conf` CFLAGS: Vela deliberately applies its CPU target last.
 `vela-update` passes the same variable to the local Experimental build on
-Arch, Fedora and Ubuntu (`VELA_CPU_TARGET=znver5 vela-update`); unset or
-empty means `x86-64-v3`.
+Arch, Fedora and Ubuntu (`VELA_CPU_TARGET=znver5 vela-update`). When it is
+unset or empty, `vela-update` detects the CPU baseline instead: x86-64-v3 on
+v3-capable CPUs and the supported x86-64-v2 baseline on v2-only CPUs. On a
+CPU without x86-64-v3 it also skips prebuilt x86-64-v3 packages and builds
+locally.
 
 Measure the `vela-scene-diff-bench` executable **from each build directory**
 (method in [scene-diff-benchmark.md](scene-diff-benchmark.md)); a microbenchmark

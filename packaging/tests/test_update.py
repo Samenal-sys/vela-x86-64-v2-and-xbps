@@ -23,6 +23,9 @@ from updater_fixture import install_test_verifier
 ROOT = Path(__file__).resolve().parents[2]
 UPDATER = ROOT / "packaging/vela-update"
 HTTPS_SOURCE = "https://github.com/vela-desktop/vela.git"
+CPU_V3_FLAGS = ("cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 "
+                "bmi1 bmi2 f16c fma abm movbe xsave")
+CPU_V2_FLAGS = "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
 GIT_STUB = r'''#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys
 args = sys.argv[1:]
@@ -181,6 +184,7 @@ while True:
     subprocess.run(["git", "-C", "checkout", "checkout", "--quiet", "--detach", fragment], check=True)
     sha = subprocess.check_output(["git", "-C", "checkout", "rev-parse", "HEAD"], text=True).strip()
     record(sha=sha, url=url, pkgbuild=pathlib.Path("PKGBUILD").read_text(),
+           cpu_target=os.environ.get("VELA_CPU_TARGET"),
            makeflags=os.environ.get("MAKEFLAGS"),
            cmake_jobs=os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL"), argv=args)
     if "--install" not in args:
@@ -379,6 +383,10 @@ class UpdateFixture(unittest.TestCase):
         # Like coreutils, honor OMP_NUM_THREADS: the updater must unset it.
         nproc.write_text('#!/bin/sh\necho "${OMP_NUM_THREADS:-${TEST_NPROC:-4}}"\n')
         nproc.chmod(0o755)
+        # The updater detects the host CPU baseline; tests control it explicitly.
+        uname_stub = bin_dir / "uname"
+        uname_stub.write_text("#!/bin/sh\nprintf '%s\\n' \"${TEST_UNAME_M:-x86_64}\"\n")
+        uname_stub.chmod(0o755)
         # Installed/updater entry point is outside a checkout: only the
         # explicit bootstrap test below runs the updater from a Git checkout.
         self.update_script = bin_dir / "vela-update-under-test"
@@ -393,19 +401,23 @@ class UpdateFixture(unittest.TestCase):
         self.os_release.write_text("ID=arch\n")
         script = self.update_script.read_text()
         self.assertEqual(script.count("/etc/os-release"), 2)
-        # The host's memory and cgroup limits must not reach the tests.
+        # The host's CPU features, memory and cgroup limits must not reach the tests.
+        self.cpuinfo = self.directory / "cpuinfo"
+        self.set_cpu_features(CPU_V3_FLAGS)
         self.meminfo = self.directory / "meminfo"
         self.set_available_memory(16 * 1024 * 1024)
         self.cgroup_root = self.directory / "cgroup"
         self.cgroup_root.mkdir()
         self.proc_cgroup = self.directory / "proc-cgroup"
         self.proc_cgroup.write_text("0::/\n")
-        for path in ("/proc/meminfo", "/proc/self/cgroup", "build_root=/sys/fs/cgroup"):
+        for path in ("/proc/meminfo", "/proc/self/cgroup", "/proc/cpuinfo",
+                     "build_root=/sys/fs/cgroup"):
             self.assertEqual(script.count(path), 1, path)
         self.update_script.write_text(
             script.replace("/etc/os-release", str(self.os_release))
             .replace("/proc/meminfo", str(self.meminfo))
             .replace("/proc/self/cgroup", str(self.proc_cgroup))
+            .replace("/proc/cpuinfo", str(self.cpuinfo))
             .replace("build_root=/sys/fs/cgroup", f"build_root={self.cgroup_root}"))
         install_test_verifier(self.update_script, bin_dir)
         shutil.copyfile(ROOT / "packaging/vela-update-state", bin_dir / "vela-update-state")
@@ -453,6 +465,9 @@ class UpdateFixture(unittest.TestCase):
                         TEST_CI_RUN="", TEST_DOWNLOAD_SHA="", TEST_FAIL_DOWNLOAD="")
 
 
+
+    def set_cpu_features(self, features):
+        self.cpuinfo.write_text("processor : 0\nflags : " + features + "\n")
 
     def set_available_memory(self, kib):
         lines = ["MemTotal:       67108864 kB"]
@@ -891,6 +906,70 @@ class UpdateRevision(UpdateFixture):
             with self.subTest(args=args):
                 self.run_update(*args, status=2)
         self.assertEqual(self.calls("makepkg") + self.calls("sudo"), [])
+
+
+class UpdateCpuTarget(UpdateFixture):
+    def test_auto_detects_v3_for_local_build(self):
+        result = self.run_update("--build")
+        self.assertEqual(self.calls("makepkg")[0]["cpu_target"], "x86-64-v3")
+        self.assertIn("Building the arch package", result.stdout)
+        self.assertIn("for x86-64-v3", result.stdout)
+
+    def test_auto_detects_v2_for_local_build(self):
+        self.set_cpu_features(CPU_V2_FLAGS)
+        result = self.run_update("--build")
+        self.assertEqual(self.calls("makepkg")[0]["cpu_target"], "x86-64-v2")
+        self.assertIn("for x86-64-v2", result.stdout)
+
+    def test_all_logical_cpus_must_support_v3(self):
+        self.cpuinfo.write_text(
+            "flags : " + CPU_V3_FLAGS + "\n\nflags : " + CPU_V2_FLAGS + "\n")
+        self.run_update("--build")
+        self.assertEqual(self.calls("makepkg")[0]["cpu_target"], "x86-64-v2")
+
+    def test_v2_cpu_skips_prebuilt_packages_and_builds_locally(self):
+        self.set_cpu_features(CPU_V2_FLAGS)
+        self.env.update(TEST_RELEASE_SHA=self.main, TEST_CI_RUN="123",
+                        TEST_DOWNLOAD_SHA=self.main[:7])
+        result = self.run_update("--download")
+        self.assertEqual(self.calls("curl") + self.calls("gh") + self.calls("cosign"), [])
+        self.assertIn("prebuilt packages cannot be used", result.stdout)
+        self.assertEqual(self.download_installs(), [])
+        self.assertEqual(self.calls("makepkg")[0]["cpu_target"], "x86-64-v2")
+
+    def test_v2_cpu_check_does_not_use_prebuilt_packages(self):
+        self.set_cpu_features(CPU_V2_FLAGS)
+        self.env.update(TEST_RELEASE_SHA=self.main, TEST_CI_RUN="123")
+        result = self.run_update("--check")
+        self.assertIn("CPU does not support x86-64-v3", result.stdout)
+        self.assertEqual(self.calls("curl") + self.calls("gh") + self.calls("makepkg"), [])
+        self.assertEqual(self.calls("sudo"), [])
+
+    def test_explicit_cpu_target_overrides_detection(self):
+        self.set_cpu_features(CPU_V2_FLAGS)
+        self.env["VELA_CPU_TARGET"] = "znver5"
+        self.run_update("--build")
+        self.assertEqual(self.calls("makepkg")[0]["cpu_target"], "znver5")
+
+    def test_unsupported_cpu_fails_before_fetching(self):
+        self.set_cpu_features(CPU_V2_FLAGS.replace(" sse4_2", ""))
+        result = self.run_update("--build", status=1)
+        self.assertIn("CPU does not support x86-64-v2", result.stderr)
+        self.assertEqual(self.calls("git") + self.calls("curl") + self.calls("gh") +
+                         self.calls("makepkg") + self.calls("sudo"), [])
+
+    def test_unreadable_cpuinfo_fails_install_but_not_check(self):
+        self.cpuinfo.unlink()
+        self.run_update("--check")
+        result = self.run_update("--build", status=1)
+        self.assertIn("CPU does not support x86-64-v2", result.stderr)
+        self.assertEqual(self.calls("makepkg") + self.calls("sudo"), [])
+
+    def test_non_x86_64_host_is_rejected(self):
+        self.env["TEST_UNAME_M"] = "aarch64"
+        result = self.run_update("--build", status=1)
+        self.assertIn("CPU does not support x86-64-v2", result.stderr)
+        self.assertEqual(self.calls("makepkg"), [])
 
 
 class UpdateSources(UpdateFixture):

@@ -1,11 +1,18 @@
-# Vela targets modern x86-64 hardware (roughly 2017 and newer). The supported
-# binary baseline is x86-64-v3, independently of the Vulkan 1.4 GPU requirement.
-# An explicit local override is useful for repeatable CPU benchmarks or for
-# optimizing a locally built installation (for example -march=znver5).
-# Below-v3 overrides are unsupported except for controlled A/B measurements.
+# Vela targets modern x86-64 hardware (roughly 2017 and newer). The default
+# binary baseline is x86-64-v3, independently of the Vulkan 1.4 GPU
+# requirement. An explicit local override is useful for repeatable CPU
+# benchmarks or for optimizing a locally built installation (for example
+# -march=znver5). x86-64-v2 is an opt-in baseline for older CPUs without v3;
+# other below-v3 overrides are unsupported except for controlled A/B
+# measurements.
 set(VELA_CPU_TARGET "x86-64-v3" CACHE STRING
-    "x86-64 -march target (minimum supported: x86-64-v3; local: native, znver5)")
-set_property(CACHE VELA_CPU_TARGET PROPERTY STRINGS x86-64-v3 x86-64-v4 native znver5)
+    "x86-64 -march target (default supported baseline: x86-64-v3; opt-in: x86-64-v2; local: native, znver5)")
+set_property(CACHE VELA_CPU_TARGET PROPERTY STRINGS x86-64-v2 x86-64-v3 x86-64-v4 native znver5)
+if(VELA_CPU_TARGET STREQUAL "x86-64-v2")
+    set(VELA_SESSION_CPU_CHECK "vela-cpu-check-v2")
+else()
+    set(VELA_SESSION_CPU_CHECK "vela-cpu-check")
+endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
     if(VELA_CPU_TARGET STREQUAL "")
         message(FATAL_ERROR "VELA_CPU_TARGET must not be empty on x86-64")

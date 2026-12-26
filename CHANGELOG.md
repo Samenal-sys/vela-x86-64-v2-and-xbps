@@ -10,6 +10,17 @@ under "Unreleased" in the pull request that makes a user-visible change.
 
 ## Unreleased
 
+- Vela can be built for the opt-in x86-64-v2 CPU baseline
+  (`-DVELA_CPU_TARGET=x86-64-v2`) on older x86-64 systems without changing
+  the default x86-64-v3 build or its preflight. Added Void Linux XBPS
+  packaging under `packaging/void/`.
+
+- `vela-update` now detects the CPU baseline when `VELA_CPU_TARGET` is unset:
+  local Experimental builds use x86-64-v2 on v2-only CPUs, and prebuilt
+  x86-64-v3 packages are skipped there in favor of a local build. An explicit
+  `VELA_CPU_TARGET` still overrides the local-build target. Beta updates
+  reject CPUs without x86-64-v3 before contacting GitHub.
+
 - Tooltips, menus and window previews are no longer hidden. The tooltips of the
   icons in the taskbar's hidden icons panel appeared behind it and now rest
   beside it, and the taskbar's tooltips and previews show above open panels such

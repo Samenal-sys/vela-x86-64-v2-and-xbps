@@ -287,6 +287,12 @@ Both options also work with `--check` and `--build`; local builds use the exact
 selected commit too. `--download` uses that commit's CI package if available,
 otherwise it builds locally as usual.
 
+On x86-64, when `VELA_CPU_TARGET` is unset, Experimental local builds detect
+the CPU baseline: x86-64-v3 on v3-capable CPUs and x86-64-v2 on older v2-only
+CPUs. Prebuilt x86-64-v3 packages from GitHub are skipped on v2-only CPUs,
+which build locally instead. `VELA_CPU_TARGET=znver5 vela-update` (or
+`x86-64-v2`, `native`, and so on) overrides the local-build target.
+
 To prepare a package for a test branch, run the **Build** workflow manually in
 GitHub Actions, selecting that branch (or run
 `gh workflow run build.yml --ref YOUR_TEST_BRANCH` for maintainers). Replace `YOUR_TEST_BRANCH` with a real branch name. Manual runs produce both the `vela-git` Arch artifact and the
@@ -358,6 +364,11 @@ For example, on Debian Unstable (forky/sid):
 ```sh
 sudo apt install xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
 ```
+
+On Void Linux, `packaging/void/make-xbps.sh` builds a local XBPS package for
+the default x86-64-v3 baseline or the opt-in x86-64-v2 baseline; see
+[packaging/void](../packaging/void/README.md) for the build dependencies and
+installation steps.
 
 Follow the [source-build instructions](development.md#build), then:
 

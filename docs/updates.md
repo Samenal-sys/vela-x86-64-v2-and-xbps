@@ -217,6 +217,29 @@ and the largest link was 179 MiB. Link-time optimization, enabled by default in
 Arch's makepkg.conf, runs its own parallel link jobs that this limit does not
 cover. Issue #401 describes the serial build on stock Arch.
 
+### CPU baseline of local builds
+
+When `VELA_CPU_TARGET` is unset or empty, `vela-update` detects the running
+CPU before fetching sources. If every logical CPU has the x86-64-v3 features,
+local Experimental builds target `x86-64-v3`, unchanged from before. If the
+CPU lacks x86-64-v3 but has all x86-64-v2 features, local builds target
+`x86-64-v2` and the matching `vela-cpu-check` preflight is installed. An
+explicit `VELA_CPU_TARGET` overrides the detected local-build target, and its
+value is still validated before an install.
+
+Prebuilt Arch and Fedora packages from GitHub Actions target the standard
+x86-64-v3 baseline. On a CPU without x86-64-v3, `vela-update` skips prebuilt
+release and workflow artifacts and builds locally instead, so a v2-only CPU
+never installs a binary it cannot run. `--check` remains read-only and does
+not fail on CPU detection or invalid build settings; it simply does not offer
+prebuilt packages when the CPU cannot run them. Without an explicit
+`VELA_CPU_TARGET`, a CPU that lacks x86-64-v2, or unreadable CPU features,
+fails an install before any source is fetched.
+
+Official Beta packages are also x86-64-v3 binaries, and Beta has no source
+fallback. On a CPU without x86-64-v3, `vela-update --channel beta` fails with
+`unsupported` before contacting GitHub.
+
 ### Build dependencies of local builds
 
 A local build installs only what the selected revision's recipe declares:
@@ -268,7 +291,7 @@ a stable code and exits. An unexpected exit (a command failing under
 | Code | Meaning |
 |---|---|
 | `busy` | another `vela-update` holds the lock |
-| `unsupported` | distribution or release not supported |
+| `unsupported` | distribution, release or CPU baseline not supported |
 | `missing-tool` | a required program is missing (cosign, rpmbuild, flock...) |
 | `network` | the repository or GitHub could not be reached |
 | `rate-limited` | GitHub refused with 403 or 429 |

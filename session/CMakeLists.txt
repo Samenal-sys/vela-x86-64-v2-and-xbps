@@ -11,7 +11,11 @@ configure_file(vela-session-env ${CMAKE_BINARY_DIR}/compositor/vela-session-env 
 
 install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/vela-session DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS vela-session-env DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
-install(PROGRAMS vela-cpu-check DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+if(VELA_SESSION_CPU_CHECK STREQUAL "vela-cpu-check-v2")
+    install(PROGRAMS vela-cpu-check-v2 DESTINATION ${CMAKE_INSTALL_LIBEXECDIR} RENAME vela-cpu-check)
+else()
+    install(PROGRAMS vela-cpu-check DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+endif()
 # A removable compatibility shim until Vela Secrets replaces external stores.
 install(FILES credential-compat/select-backend credential-compat/ensure-backend
     DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/credential-compat)

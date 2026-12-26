@@ -8,20 +8,37 @@ and the other features in the x86-64-v3 psABI level). The design reference is
 Core 7th generation, but CPU age is not used as a compatibility test. Some
 older CPUs support v3; some newer entry-level processors do not.
 
-The CMake default is `-march=x86-64-v3`; official Beta packages and normal
-Experimental builds use this minimum. Local builders may explicitly select a
+The CMake default is `-march=x86-64-v3`; official Beta packages and prebuilt
+Experimental packages use this minimum. Local builders may explicitly select a
 more specific CPU target (for example `znver5` for AMD Zen 5) by setting
 `VELA_CPU_TARGET`. Such native packages are not portable to CPUs with fewer
-features. Below-v3 local builds are outside the supported hardware baseline.
+features.
+
+As an explicit, opt-in exception for older x86-64 CPUs, configuring with
+`-DVELA_CPU_TARGET=x86-64-v2` builds Vela for the x86-64-v2 psABI baseline
+(CMPXCHG16B, LAHF/SAHF, POPCNT, SSE3, SSSE3, SSE4.1 and SSE4.2) and installs
+a matching v2 `vela-cpu-check` preflight. The default x86-64-v3 build, its
+compiler flags and its v3 preflight remain unchanged. Other below-v3
+overrides are outside the supported hardware baseline and are only for
+controlled A/B measurements.
+
+When `VELA_CPU_TARGET` is unset or empty, `vela-update` detects the running
+CPU for local Experimental builds: it targets x86-64-v3 on v3-capable CPUs and
+x86-64-v2 on v2-only CPUs. Prebuilt GitHub packages target x86-64-v3, so on
+v2-only CPUs `vela-update` skips them and builds locally for x86-64-v2.
+Setting `VELA_CPU_TARGET` explicitly overrides the local-build target.
+Official Beta packages target x86-64-v3 as well; Beta updates refuse to run on
+CPUs without it.
 
 For installed desktop sessions, `vela-session` runs a POSIX-shell
 `vela-cpu-check` preflight **before** starting the optimized compositor.
 On an unsupported x86-64 CPU it exits with a readable error in
 `~/.local/state/vela/vela.log` (or `$XDG_STATE_HOME/vela/vela.log`)
 rather than knowingly launching a binary that may fault with `SIGILL`.
-This checks the official v3 minimum, not the additional features of locally
-specialized `native`, `x86-64-v4` or `znver5` builds. Starting the compositor
-directly bypasses the installed session preflight.
+This checks the configured baseline (v3 by default, v2 for a v2 build),
+not the additional features of locally specialized `native`, `x86-64-v4` or
+`znver5` builds. Starting the compositor directly bypasses the installed
+session preflight.
 
 The CPU requirement is independent of the **Vulkan 1.4** GPU/driver requirement.
 Adding a Vulkan-capable graphics card to an older computer does not guarantee

@@ -272,10 +272,59 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-# The CPU baseline a local build targets, as the PKGBUILD reads it (unset or
-# empty: x86-64-v3). Checked before anything is fetched; a check builds nothing.
-cpu_target="${VELA_CPU_TARGET:-x86-64-v3}"
-if [ "$check" = 0 ]; then
+# Print the running CPU's supported baseline: x86-64-v3 when all logical CPUs
+# have the v3 psABI features, else x86-64-v2 when all have the v2 features.
+# Linux CPU flags differ from the psABI terms: pni=SSE3,
+# abm=LZCNT, cx16=CMPXCHG16B, lahf_lm=LAHF/SAHF. Keep these lists in step
+# with session/vela-cpu-check and session/vela-cpu-check-v2.
+detectCpuTarget() {
+    [ "$(uname -m 2>/dev/null || true)" = x86_64 ] || return 1
+    awk '
+    BEGIN {
+        v3 = split("cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave", v3_flags, " ")
+        v2 = split("cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3", v2_flags, " ")
+    }
+    /^[[:space:]]*flags[[:space:]]*:/ {
+        cpus++
+        sub(/^[^:]*:/, "")
+        gsub(/[[:space:]]+/, " ")
+        flags = " " $0 " "
+        for (i = 1; i <= v3; i++)
+            if (index(flags, " " v3_flags[i] " ") == 0)
+                missing_v3 = 1
+        for (i = 1; i <= v2; i++)
+            if (index(flags, " " v2_flags[i] " ") == 0)
+                missing_v2 = 1
+    }
+    END {
+        if (cpus == 0) exit 2
+        if (!missing_v3) { print "x86-64-v3"; exit 0 }
+        if (!missing_v2) { print "x86-64-v2"; exit 0 }
+        exit 1
+    }
+    ' /proc/cpuinfo 2>/dev/null
+}
+
+# The CPU baseline a local build targets: an explicit VELA_CPU_TARGET wins;
+# unset or empty detects the CPU baseline (x86-64-v3 on v3-capable CPUs,
+# x86-64-v2 on v2-only CPUs). Checked before anything is fetched; a check
+# builds nothing and must not fail on build settings.
+cpu_detected=$(detectCpuTarget || true)
+cpu_supports_v3=0
+if [ "$cpu_detected" = "x86-64-v3" ]; then
+    cpu_supports_v3=1
+fi
+cpu_target="${VELA_CPU_TARGET:-}"
+if [ -z "$cpu_target" ]; then
+    case "$cpu_detected" in
+    x86-64-v3 | x86-64-v2) cpu_target=$cpu_detected ;;
+    *)
+        if [ "$check" = 0 ]; then
+            fail unsupported "CPU does not support x86-64-v2 (or its features cannot be read); Vela cannot be built or updated on it."
+        fi
+        cpu_target=x86-64-v3 ;;
+    esac
+elif [ "$check" = 0 ]; then
     case "$cpu_target" in
     -* | *[!A-Za-z0-9._+-]*)
         fail build-failed "invalid VELA_CPU_TARGET value: $cpu_target" ;;
@@ -851,10 +900,16 @@ githubRepo() {
 # the gh workflow-artifact path below, or a local build.
 repo=$(githubRepo)
 # Only offer artifacts that the privileged verifier can accept. This also
-# keeps --check, the interactive prompt and --download in agreement.
+# keeps --check, the interactive prompt and --download in agreement. Prebuilt
+# CI packages target x86-64-v3; a CPU with only x86-64-v2 must build locally.
 use_binaries=0
-if [ "$backend" != ubuntu ] && [ "$prefer" != build ] && [ "$repo" = vela-desktop/vela ]; then
-    use_binaries=1
+if [ "$backend" != ubuntu ] && [ "$prefer" != build ] &&
+   [ "$repo" = vela-desktop/vela ]; then
+    if [ "$cpu_supports_v3" = 1 ]; then
+        use_binaries=1
+    else
+        echo ":: CPU does not support x86-64-v3; prebuilt packages cannot be used, so updates build locally."
+    fi
 fi
 verifyProvenance() {
     artifact_path="$1"
@@ -1196,6 +1251,9 @@ if [ "$backend" = arch ]; then
     fi
     git -C "$MIRROR" update-ref refs/vela-update/selected "$latestFull"
     export VELA_GIT_URL="file://$MIRROR#commit=$latestFull"
+    # Export the resolved target (including CPU detection) for the selected
+    # PKGBUILD's ${VELA_CPU_TARGET:-x86-64-v3}.
+    export VELA_CPU_TARGET="$cpu_target"
     # A MAKEFLAGS set in makepkg.conf replaces the environment's, so it would
     # override the jobs chosen here. CMake's own variable passes through
     # makepkg, and cmake --build, which every PKGBUILD revision uses, gives it
@@ -1289,9 +1347,9 @@ if [ "$backend" = arch ] && ! pacman -Qq base-devel >/dev/null 2>&1; then
 fi
 cd "$WORK"
 if [ "$build_jobs" = 1 ]; then
-    echo ":: Building the $backend package (1 compile job)"
+    echo ":: Building the $backend package (1 compile job) for $cpu_target"
 else
-    echo ":: Building the $backend package ($build_jobs parallel compile jobs)"
+    echo ":: Building the $backend package ($build_jobs parallel compile jobs) for $cpu_target"
 fi
 if [ ! -t 0 ] && ! command -v setsid >/dev/null 2>&1; then
     fail missing-tool "setsid (util-linux) is required for unattended builds"

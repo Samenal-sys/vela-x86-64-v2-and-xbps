@@ -7,7 +7,7 @@
 import json
 import unittest
 
-from test_update import UpdateFixture
+from test_update import CPU_V2_FLAGS, UpdateFixture
 
 
 UBUNTU_STUB = r'''#!/usr/bin/env python3
@@ -269,6 +269,14 @@ class UbuntuUpdates(UbuntuFixture):
         configure = [c for c in self.calls("cmake") if c["args"][:1] != ["--build"]]
         self.assertEqual(len(configure), 1)
         self.assertIn("-DVELA_CPU_TARGET=znver5", configure[0]["args"])
+
+    def test_v2_cpu_detection_selects_v2_for_cmake(self):
+        self.set_cpu_features(CPU_V2_FLAGS)
+        result = self.run_update("--build")
+        configure = [c for c in self.calls("cmake") if c["args"][:1] != ["--build"]]
+        self.assertEqual(len(configure), 1)
+        self.assertIn("-DVELA_CPU_TARGET=x86-64-v2", configure[0]["args"])
+        self.assertIn("for x86-64-v2", result.stdout)
 
     def test_invalid_cpu_target_is_rejected(self):
         for bad in ("-native", "x86-64-v3;true"):

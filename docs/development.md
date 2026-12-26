@@ -14,6 +14,8 @@ These packages are for **building Vela from source**, not the runtime requiremen
 
 The Fedora and Ubuntu development lists include private Qt headers for the RHI glyph test. Production builds with `VELA_BUILD_TOOLS=OFF` use public Qt headers only. Keep the development lists synchronized with CI.
 
+Void Linux packages are built from a checkout with `packaging/void/make-xbps.sh`; see [packaging/void/README.md](../packaging/void/README.md) for its build dependencies and local XBPS installation. Its default is the standard x86-64-v3 build; `VELA_CPU_TARGET=x86-64-v2` selects the opt-in v2 baseline.
+
 For manual source installations, build dependencies alone are insufficient:
 install the runtime portal backends separately, especially
 `xdg-desktop-portal-wlr` for screen sharing and screenshots. See the
@@ -149,7 +151,7 @@ To set an option when configuring a build, use `-DNAME=VALUE` (for example,
 | `VELA_BUILD_REPORT` | `ON` | Install the standalone diagnostic reporter; requires Python 3.13 or newer. |
 | `VELA_REPORT_GUI` | Same as `VELA_BUILD_SHELL` | Build the ordinary Qt Widgets reporting window, also usable in other desktops. |
 | `VELA_WLROOTS` | `wlroots-0.20` | pkg-config name used for wlroots. Only wlroots 0.20 is supported. |
-| `VELA_CPU_TARGET` | `x86-64-v3` | x86-64 ISA/codegen baseline; optional local override such as `native` or `znver5` for single-machine builds. The installed `vela-session` performs a v3 CPU preflight before launching the compositor. |
+| `VELA_CPU_TARGET` | `x86-64-v3` | x86-64 ISA/codegen baseline; optional supported `x86-64-v2` baseline for older CPUs, or a local override such as `native` or `znver5` for single-machine builds. The installed `vela-session` performs the matching CPU preflight before launching the compositor. |
 
 For example:
 
@@ -192,7 +194,7 @@ the package's layout:
 | Installed package | Configure with |
 |---|---|
 | Arch | `-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=lib/vela` |
-| Fedora, Ubuntu | `-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=libexec/vela` |
+| Fedora, Ubuntu, Void | `-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=libexec/vela` |
 
 The compositor doesn't fall back to the package's helpers: they may come from
 another version than the compositor. A missing helper is logged as an error in
@@ -672,6 +674,7 @@ packaging/          cross-distro vela-update and shared updater tests
 packaging/arch/     Arch Linux PKGBUILD
 packaging/fedora/   Fedora RPM spec and RPM-specific tests
 packaging/ubuntu/   Ubuntu build dependencies (the DEB is built by CPack)
+packaging/void/     Void Linux XBPS build script and session integration
 report/             vela-report: shared Python core/CLI and standalone Qt Widgets GUI
 tools/              development and test clients
 tests/functional/   headless functional scenarios

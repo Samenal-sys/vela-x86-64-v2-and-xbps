@@ -17,6 +17,8 @@ from updater_fixture import install_test_verifier
 ROOT = Path(__file__).resolve().parents[2]
 UPDATER = ROOT / "packaging/vela-update-beta"
 COMMIT = "b" * 40
+CPU_V3_FLAGS = "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
+CPU_V2_FLAGS = "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
 MOCK = r'''#!/usr/bin/env python3
 import hashlib, json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
@@ -106,6 +108,8 @@ elif name == "dpkg-query":
     if args[-1] != "vela" or not os.environ.get("TEST_INSTALLED"):
         sys.exit(1)
     print("install ok installed\t" + os.environ["TEST_INSTALLED"])
+elif name == "uname":
+    print(os.environ.get("TEST_UNAME_M", "x86_64"))
 elif name == "flock":
     sys.exit(1 if os.environ.get("TEST_BUSY") else 0)
 elif name == "cosign":
@@ -143,19 +147,24 @@ class BetaUpdateTests(unittest.TestCase):
         bindir = self.root / "bin"
         bindir.mkdir()
         for name in ("curl", "git", "pacman", "rpm", "dpkg-query",
-                     "dnf", "apt-get", "cosign", "flock", "sudo"):
+                     "dnf", "apt-get", "cosign", "flock", "sudo", "uname"):
             path = bindir / name
             path.write_text(MOCK)
             path.chmod(0o755)
-        # Exercise the release updater on a synthetic OS, not the CI host.
+        # Exercise the release updater on a synthetic OS and CPU, not the CI host.
         scripts = self.root / "scripts"
         scripts.mkdir()
         self.script = scripts / "vela-update-beta"
         self.os_release = self.root / "os-release"
         self.os_release.write_text("ID=arch\n")
+        self.cpuinfo = self.root / "cpuinfo"
+        self.set_cpu_features(CPU_V3_FLAGS)
         original = UPDATER.read_text()
         self.assertEqual(original.count("/etc/os-release"), 2)
-        self.script.write_text(original.replace("/etc/os-release", str(self.os_release)))
+        self.assertEqual(original.count("/proc/cpuinfo"), 1)
+        self.script.write_text(
+            original.replace("/etc/os-release", str(self.os_release))
+            .replace("/proc/cpuinfo", str(self.cpuinfo)))
         self.verified = self.root / "verified.json"
         install_test_verifier(self.script, bindir)
         shutil.copyfile(ROOT / "packaging/vela-update-state", scripts / "vela-update-state")
@@ -183,9 +192,29 @@ class BetaUpdateTests(unittest.TestCase):
         # Keep updater state under this test's HOME even in parallel runs.
         self.env.pop("XDG_STATE_HOME", None)
 
+    def set_cpu_features(self, features):
+        self.cpuinfo.write_text("processor : 0\nflags : " + features + "\n")
+
     def run_update(self, *args):
         return subprocess.run(["sh", str(self.script), *args], env=self.env,
                               capture_output=True, text=True, timeout=20)
+
+    def test_v2_cpu_is_rejected_before_network_with_unsupported_error(self):
+        self.set_cpu_features(CPU_V2_FLAGS)
+        result = self.run_update("--check", "--json")
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "error")
+        self.assertEqual(payload["error"]["code"], "unsupported")
+        self.assertIn("x86-64-v3", result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_non_x86_64_cpu_is_rejected(self):
+        self.env["TEST_UNAME_M"] = "aarch64"
+        result = self.run_update("--check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("x86-64-v3", result.stderr)
+        self.assertFalse(self.calls.exists())
 
     def test_latest_beta_selected_by_numeric_semver_and_drafts_ignored(self):
         result = self.run_update("--channel", "beta", "--check", "--json")

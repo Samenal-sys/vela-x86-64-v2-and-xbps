@@ -1,0 +1,74 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Vela contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Void Linux session entry point. SDDM/elogind systems have no systemd user
+# manager: use the existing user bus when there is one, otherwise run the rest
+# of this script inside a private D-Bus session; start the PipeWire stack once;
+# then run the upstream Vela session launcher installed in /usr/libexec/vela.
+
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+        export DBUS_SESSION_BUS_ADDRESS
+    elif command -v dbus-run-session >/dev/null 2>&1; then
+        exec dbus-run-session -- /usr/bin/vela-session "$@"
+    else
+        echo "vela-session: no D-Bus session bus and dbus-run-session is unavailable" >&2
+        exit 1
+    fi
+fi
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/vela"
+mkdir -p "$STATE_DIR"
+
+pipewire_pid=""
+wireplumber_pid=""
+pipewire_pulse_pid=""
+session_pid=""
+cleanup() {
+    for pid in "$session_pid" "$wireplumber_pid" "$pipewire_pulse_pid" "$pipewire_pid"; do
+        [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+    done
+}
+trap cleanup 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -x /usr/bin/pipewire ] &&
+    [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; then
+    /usr/bin/pipewire </dev/null >> "$STATE_DIR/pipewire.log" 2>&1 &
+    pipewire_pid=$!
+    (
+        tries=0
+        while [ "$tries" -lt 50 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do
+            sleep 0.1
+            tries=$((tries + 1))
+        done
+        if [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ -x /usr/bin/wireplumber ]; then
+            exec /usr/bin/wireplumber </dev/null >> "$STATE_DIR/wireplumber.log" 2>&1
+        fi
+    ) &
+    wireplumber_pid=$!
+    (
+        tries=0
+        while [ "$tries" -lt 50 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do
+            sleep 0.1
+            tries=$((tries + 1))
+        done
+        if [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ -x /usr/bin/pipewire-pulse ] &&
+            [ ! -S "$XDG_RUNTIME_DIR/pulse/native" ]; then
+            exec /usr/bin/pipewire-pulse </dev/null >> "$STATE_DIR/pipewire-pulse.log" 2>&1
+        fi
+    ) &
+    pipewire_pulse_pid=$!
+fi
+
+# Void does not ship xdg-terminal-exec; QTerminal is the package's default.
+export VELA_TERMINAL="${VELA_TERMINAL:-qterminal}"
+/usr/libexec/vela/vela-session "$@" &
+session_pid=$!
+status=0
+wait "$session_pid" || status=$?
+exit "$status"

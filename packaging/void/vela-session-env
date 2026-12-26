@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Vela contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Void Linux session hook. Void uses elogind and a per-user D-Bus daemon rather
+# than a systemd --user manager, so the upstream hook (which needs systemctl)
+# exits without updating the bus activation environment. Export the session
+# variables to D-Bus so portals and other bus-activated services see Vela.
+#
+# The compositor calls this hook with "start" once the display is ready and
+# again when cursor settings change, and with "stop" on exit.
+
+VARS="WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP KDE_SESSION_VERSION VELA_SECRET_BACKEND QT_WAYLAND_RECONNECT XDG_SESSION_TYPE XDG_SESSION_DESKTOP QT_QPA_PLATFORMTHEME XDG_MENU_PREFIX XDG_CONFIG_DIRS XCURSOR_THEME XCURSOR_SIZE"
+
+case "${1:-}" in
+start)
+    command -v dbus-update-activation-environment >/dev/null 2>&1 || exit 0
+    SET=""
+    for var in $VARS; do
+        eval "value=\${$var-}"
+        [ -n "$value" ] && SET="$SET $var"
+    done
+    if [ -n "$SET" ]; then
+        # shellcheck disable=SC2086
+        dbus-update-activation-environment $SET
+    fi
+    if [ "${VELA_SECRET_BACKEND:-kwallet}" = gnome ]; then
+        # D-Bus activation environment cannot unset a value; clear the KDE
+        # marker left from a previous Vela session on this bus.
+        KDE_SESSION_VERSION=
+        export KDE_SESSION_VERSION
+        dbus-update-activation-environment KDE_SESSION_VERSION
+    fi
+    ;;
+stop)
+    # The user's session bus ends with the login on Void, so there is nothing
+    # to unset here.
+    ;;
+*)
+    echo "Usage: vela-session-env start|stop" >&2
+    exit 1
+    ;;
+esac
